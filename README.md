@@ -6,6 +6,15 @@ An axisymmetric sphere impacts a solid wall. The three drivers describe a
 Newtonian drop, a viscoelastic drop with finite relaxation time and a
 Kelvin–Voigt sphere in the infinite-relaxation limit.
 
+## Published work
+
+Jana, Kolinski, Lohse and Sanjay, "Impacting spheres: from liquid drops to
+elastic beads", *Soft Matter* **22**, 2226–2236 (2026),
+[doi:10.1039/D5SM01078K](https://doi.org/10.1039/D5SM01078K). The peak-force
+data and the unified Wagner–Hertz scaling notebook are in
+[`SM-DOI-D5SM01078K/`](SM-DOI-D5SM01078K/README.md). The release
+`sm-2026-D5SM01078K` marks the repository state for the paper.
+
 ## Layout
 
 ```
@@ -16,7 +25,7 @@ simulationCases/bounce-ve.c - finite-relaxation viscoelastic drop
 simulationCases/bounce-kv.c - Kelvin–Voigt sphere
 simulationCases/runSimulation.sh - compile and run a driver
 postProcess/ - snapshot extraction, force, footprint and video tools
-Force-data-scalings-elastic/ - existing force-scaling notebook and its input data
+SM-DOI-D5SM01078K/ - Soft Matter (2026) force-scaling data and notebook
 ```
 
 ## Method
