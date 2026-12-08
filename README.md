@@ -2,9 +2,11 @@
 
 ## Problem
 
-An axisymmetric sphere impacts a solid wall. The three drivers describe a
+An axisymmetric sphere impacts a solid wall. The three impact drivers describe a
 Newtonian drop, a viscoelastic drop with finite relaxation time and a
-Kelvin–Voigt sphere in the infinite-relaxation limit.
+Kelvin–Voigt sphere in the infinite-relaxation limit. A fourth driver,
+`takeoff-kv.c`, measures the contact time and the take-off of a Kelvin–Voigt
+sphere.
 
 ## Published work
 
@@ -23,8 +25,9 @@ src-local/twoPhase-ve.h - log-conformation update and stress coupling
 simulationCases/bounce.c - Newtonian drop
 simulationCases/bounce-ve.c - finite-relaxation viscoelastic drop
 simulationCases/bounce-kv.c - Kelvin–Voigt sphere
+simulationCases/takeoff-kv.c - Kelvin–Voigt contact time and take-off
 simulationCases/runSimulation.sh - compile and run a driver
-postProcess/ - snapshot extraction, force, footprint and video tools
+postProcess/ - snapshot extraction, force, footprint, take-off and video tools
 SM-DOI-D5SM01078K/ - Soft Matter (2026) force-scaling data and notebook
 ```
 
@@ -84,3 +87,50 @@ SciPy. Video generation also uses LaTeX and FFmpeg.
 For force extraction, `bounce-ve` takes `We`, `bounce-kv` takes `We Ec`,
 and `bounce-ve-wi` takes `We El`. A final video argument sets the output
 filename, for example `elastic_We20.mp4` for the Kelvin–Voigt case.
+
+## Contact time and take-off
+
+`takeoff-kv.c` takes the sphere Ohnesorge number `Oh` and the
+elastocapillary number `Ec = GR/gamma`, with optional maximum level
+(default 12), end time (default 10) and gap threshold `hstar` (default
+`0.004R`). The Weber number is 1, so the solver units are capillary units.
+The gas has Ohnesorge number `1e-5` and density ratio `1e-3`, and gravity is
+absent. The elastic modulus and the viscosity are set independently.
+
+```sh
+MPI=1 NP=4 /path/to/Soft-Sphere-Impacts/simulationCases/runSimulation.sh takeoff-kv 1.75 0
+MPI=1 NP=4 /path/to/Soft-Sphere-Impacts/simulationCases/runSimulation.sh takeoff-newtonian 1.75 0
+```
+
+`MPI=1` builds with `mpicc` and runs `NP` ranks. `CPUSET` pins the launch
+with `taskset`. The `takeoff-newtonian` build removes the elastic stress.
+At `Ec = 0` it reproduces the `takeoff-kv` log exactly, because both builds
+then use the same adaptation criteria.
+
+Each step of `tlog = 5e-4` adds to `log` the kinetic energy, the
+centre-of-mass velocity and position, the minimum gap `hmin` between the
+interface and the wall, the footprint radius, the cell count and the
+wall-clock time. Contact starts when `hmin < hstar`. Take-off is the first
+later time with `hmin > hstar` and a centre-of-mass velocity away from the
+wall. The run stops 0.5 time units after take-off, when the kinetic energy
+falls below `1e-5` of its initial value during contact, or at the end time.
+It then writes `takeoff-summary.dat` with the contact and take-off times,
+the take-off velocity and the gap at take-off in units of the smallest cell.
+A band of cells within `0.0125R` of the wall is kept at the maximum level
+under the footprint, so that the gas film stays resolved.
+
+Each run directory must be new. The runner writes `manifest.json` with the
+component commit, the Basilisk ref, the compile command and the executable
+hash. `RESTART=1` continues a run from `dump` and `takeoff-state` in the
+current directory and writes a separate restart manifest.
+
+`postProcess/takeoff.py` collects the summaries from several run
+directories. For each `Ec` and level it brackets the threshold Ohnesorge
+number between the largest bouncing and the smallest non-bouncing `Oh`.
+With `--alpha-fit` it fits `Oh_c = Oh_c0 sqrt(1 + alpha Ec)` to the bracket
+midpoints.
+
+```sh
+python3 /path/to/Soft-Sphere-Impacts/postProcess/takeoff.py runs/* --alpha-fit
+```
+

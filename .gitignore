@@ -145,3 +145,5 @@ force_max*.dat
 pforce.png
 force_vcm.*
 Rfootvstime.*
+takeoff-kv
+takeoff-newtonian
