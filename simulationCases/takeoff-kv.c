@@ -231,11 +231,14 @@ event adapt (i++) {
 ## Contact geometry
 
 The minimum gap comes from the PLIC facets of interfacial cells. A full
-cell touching the wall gives a zero gap. */
+cell touching the wall gives a zero gap. The footprint radius is the largest
+radius with interface closer than `hstar`; `rfoot3` uses three smallest
+cells instead, a threshold tied to the grid. */
 
-static void contact_geometry (double * hmin, double * rfoot) {
-  double hm = HUGE, rf = 0.;
-  foreach (reduction(min:hm) reduction(max:rf)) {
+static void contact_geometry (double * hmin, double * rfoot, double * rfoot3) {
+  double hm = HUGE, rf = 0., rf3 = 0.;
+  double h3 = 3.*L0/(1 << MAXlevel);
+  foreach (reduction(min:hm) reduction(max:rf) reduction(max:rf3)) {
     if (f[] > 1. - FTHR) {
       if (x < Delta && hm > 0.)
         hm = 0.;
@@ -251,11 +254,14 @@ static void contact_geometry (double * hmin, double * rfoot) {
             hm = xs;
           if (xs < hstar && ys > rf)
             rf = ys;
+          if (xs < h3 && ys > rf3)
+            rf3 = ys;
         }
     }
   }
   *hmin = hm;
   *rfoot = rf;
+  *rfoot3 = rf3;
 }
 
 static void write_summary (const char * outcome) {
@@ -305,8 +311,8 @@ event logWriting (t = 0, t += tlog; t <= tmax) {
   Xcm /= vol;
   vcm_last = Vcm;
 
-  double hmin, rfoot;
-  contact_geometry (&hmin, &rfoot);
+  double hmin, rfoot, rfoot3;
+  contact_geometry (&hmin, &rfoot, &rfoot3);
 
   int code = takeoff_update (&det, &detp, t, hmin, Vcm, ke);
 
@@ -319,12 +325,12 @@ event logWriting (t = 0, t += tlog; t <= tmax) {
         fprintf (fp, "Level %d tmax %g We %g Oh %g Ec %g Ohg %g hstar %g Ldomain %g "
                  "fErr %g VelErr %g KErr %g AErr %g\n", MAXlevel, tmax, WE, Oh,
                  Ec, OHGAS, hstar, LDOMAIN, fErr, VelErr, KErr, AErr);
-        fprintf (fp, "i dt t ke Vcm Xcm hmin rfoot cells wall state mgp mgpf mgu\n");
+        fprintf (fp, "i dt t ke Vcm Xcm hmin rfoot cells wall state mgp mgpf mgu rfoot3\n");
       }
     }
-    fprintf (fp, "%d %g %g %g %g %g %g %g %ld %g %d %d %d %d\n", i, dt, t,
+    fprintf (fp, "%d %g %g %g %g %g %g %g %ld %g %d %d %d %d %g\n", i, dt, t,
              ke, Vcm, Xcm, hmin, rfoot, (long) grid->tn, perf.t, det.state,
-             mgp.i, mgpf.i, mgu.i);
+             mgp.i, mgpf.i, mgu.i, rfoot3);
     fflush (fp);
     fprintf (ferr, "%d %g %g %g %g %g %g %d\n", i, dt, t, ke, Vcm, hmin,
              rfoot, det.state);

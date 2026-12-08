@@ -127,6 +127,10 @@ component commit, the Basilisk ref, the compile command and the executable
 hash. `RESTART=1` continues a run from `dump` and `takeoff-state` in the
 current directory and writes a separate restart manifest.
 
+`postProcess/takeoff_criteria.py` compares contact and take-off times
+from `log` under a fixed gap threshold, thresholds of 2.5, 3 and 4 smallest
+cells, the centre-of-mass force and the footprint within three cells.
+
 `postProcess/takeoff.py` collects the summaries from several run
 directories. For each `Ec` and level it brackets the threshold Ohnesorge
 number between the largest bouncing and the smallest non-bouncing `Oh`.
