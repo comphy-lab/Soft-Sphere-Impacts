@@ -51,17 +51,29 @@ takeoff-kv Oh Ec [MAXlevel=12] [tmax=10] [hstar=0.004]
 #include "tension.h"
 #include "takeoff-detect.h"
 
-// Adaptation tolerances.
+// Adaptation tolerances and domain; override at build time with -D.
+#ifndef fErr
 #define fErr (1e-3)
+#endif
+#ifndef VelErr
 #define VelErr (1e-3)
+#endif
+#ifndef KErr
 #define KErr (1e-3)
+#endif
+#ifndef AErr
 #define AErr (1e-3)
+#endif
 
 #define WE (1.0)
 #define OHGAS (1e-5)
 #define RHO21 (1e-3)
+#ifndef LDOMAIN
 #define LDOMAIN (4.0)
+#endif
+#ifndef MINLEVEL
 #define MINLEVEL (6)
+#endif
 
 // Initial centre: gap of 0.02R between the sphere and the wall.
 #define XDIST (1.02)
@@ -157,8 +169,9 @@ int main (int argc, char const * argv[]) {
   Gp = Gpd;
 #endif
 
-  fprintf (ferr, "Level %d tmax %g We %g Oh %g Ec %g Ohg %g hstar %g Ldomain %g\n",
-           MAXlevel, tmax, WE, Oh, Ec, OHGAS, hstar, LDOMAIN);
+  fprintf (ferr, "Level %d tmax %g We %g Oh %g Ec %g Ohg %g hstar %g Ldomain %g "
+           "fErr %g VelErr %g KErr %g AErr %g\n", MAXlevel, tmax, WE, Oh, Ec,
+           OHGAS, hstar, LDOMAIN, fErr, VelErr, KErr, AErr);
   run();
 }
 
@@ -303,13 +316,15 @@ event logWriting (t = 0, t += tlog; t <= tmax) {
       int fresh = (i == 0);
       fp = fopen ("log", fresh ? "w" : "a");
       if (fresh) {
-        fprintf (fp, "Level %d tmax %g We %g Oh %g Ec %g Ohg %g hstar %g Ldomain %g\n",
-                 MAXlevel, tmax, WE, Oh, Ec, OHGAS, hstar, LDOMAIN);
-        fprintf (fp, "i dt t ke Vcm Xcm hmin rfoot cells wall state\n");
+        fprintf (fp, "Level %d tmax %g We %g Oh %g Ec %g Ohg %g hstar %g Ldomain %g "
+                 "fErr %g VelErr %g KErr %g AErr %g\n", MAXlevel, tmax, WE, Oh,
+                 Ec, OHGAS, hstar, LDOMAIN, fErr, VelErr, KErr, AErr);
+        fprintf (fp, "i dt t ke Vcm Xcm hmin rfoot cells wall state mgp mgpf mgu\n");
       }
     }
-    fprintf (fp, "%d %g %g %g %g %g %g %g %ld %g %d\n", i, dt, t, ke, Vcm,
-             Xcm, hmin, rfoot, (long) grid->tn, perf.t, det.state);
+    fprintf (fp, "%d %g %g %g %g %g %g %g %ld %g %d %d %d %d\n", i, dt, t,
+             ke, Vcm, Xcm, hmin, rfoot, (long) grid->tn, perf.t, det.state,
+             mgp.i, mgpf.i, mgu.i);
     fflush (fp);
     fprintf (ferr, "%d %g %g %g %g %g %g %d\n", i, dt, t, ke, Vcm, hmin,
              rfoot, det.state);

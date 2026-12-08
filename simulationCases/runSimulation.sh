@@ -8,7 +8,7 @@ Usage: runSimulation.sh CASE ARGS...
   takeoff-kv Oh Ec [MAXlevel] [tmax] [hstar]
   takeoff-newtonian Oh 0 [MAXlevel] [tmax] [hstar]
 Environment: OPENMP=1 (OMP_NUM_THREADS), MPI=1 (NP ranks, default 4),
-CPUSET=list to pin the launch with taskset. RESTART=1 continues a takeoff run
+CPUSET=list to pin the launch with taskset. EXTRA_FLAGS adds compile flags. RESTART=1 continues a takeoff run
 from ./dump in the current directory and writes manifest-restart-<UTC>.json.
 EOF
     exit 2
@@ -45,6 +45,12 @@ fi
 if [[ "${MPI:-0}" == 1 ]]; then
     flags+=(-D_MPI=1)
     export CC99=${CC99:-"mpicc -std=c99 -D_GNU_SOURCE=1"}
+fi
+
+# Extra compile flags, e.g. EXTRA_FLAGS="-DVelErr=1e-2 -pg"; recorded in the manifest.
+if [[ -n "${EXTRA_FLAGS:-}" ]]; then
+    read -r -a extra <<< "$EXTRA_FLAGS"
+    flags+=("${extra[@]}")
 fi
 
 source_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)
