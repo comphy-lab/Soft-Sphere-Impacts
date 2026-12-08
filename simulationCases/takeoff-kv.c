@@ -29,7 +29,7 @@ positive away from the wall. Contact begins when $h_{\min} < h^*$. Take-off
 is the first later time with $h_{\min} > h^*$ and $V_{cm} > 0$. The default
 $h^* = 0.004R$.
 
-The run stops `TAFTER` after take-off, when the kinetic energy has decayed
+The detector is in `src-local/takeoff-detect.h`. The run stops `TAFTER` after take-off, when the kinetic energy has decayed
 below `KEFLOOR` times its initial value while in contact, or at `tmax`. It
 then writes one row to `takeoff-summary.dat`.
 
@@ -49,6 +49,7 @@ takeoff-kv Oh Ec [MAXlevel=12] [tmax=10] [hstar=0.004]
 #include "twoPhase-ve.h"
 #endif
 #include "tension.h"
+#include "takeoff-detect.h"
 
 // Adaptation tolerances.
 #define fErr (1e-3)
@@ -92,9 +93,8 @@ scalar Gpd[];
 Contact state, written to `takeoff-state` with every log line so that a
 restart from `dump` resumes the detection. */
 
-static int contact_state = 0; // 0 approach, 1 contact, 2 airborne
-static double t_touch = -1., t_off = -1., vcm_off = 0., hmin_off = 0.;
-static double hmin_low = HUGE, ke0 = -1., t_stop = HUGE;
+static TakeoffState det;
+static TakeoffParams detp;
 static int stop_run = 0;
 static int summary_written = 0;
 static double vcm_last = 0.;
@@ -104,8 +104,8 @@ static void save_state (void) {
     return;
   FILE * fp = fopen ("takeoff-state", "w");
   fprintf (fp, "%d %.17g %.17g %.17g %.17g %.17g %.17g %.17g\n",
-           contact_state, t_touch, t_off, vcm_off, hmin_off, hmin_low,
-           ke0, t_stop);
+           det.state, det.t_touch, det.t_off, det.vcm_off, det.hmin_off,
+           det.hmin_low, det.ke0, det.t_stop);
   fclose (fp);
 }
 
@@ -113,9 +113,9 @@ static void load_state (void) {
   FILE * fp = fopen ("takeoff-state", "r");
   if (!fp)
     return;
-  if (fscanf (fp, "%d %lf %lf %lf %lf %lf %lf %lf", &contact_state,
-              &t_touch, &t_off, &vcm_off, &hmin_off, &hmin_low, &ke0,
-              &t_stop) != 8) {
+  if (fscanf (fp, "%d %lf %lf %lf %lf %lf %lf %lf", &det.state,
+              &det.t_touch, &det.t_off, &det.vcm_off, &det.hmin_off,
+              &det.hmin_low, &det.ke0, &det.t_stop) != 8) {
     fprintf (ferr, "Cannot parse takeoff-state.\n");
     exit (1);
   }
@@ -138,6 +138,9 @@ int main (int argc, char const * argv[]) {
     return 1;
   }
 #endif
+
+  det = takeoff_initial();
+  detp = (TakeoffParams){hstar, TAFTER, KEFLOOR, tmax, tlog};
 
   L0 = LDOMAIN;
   X0 = 0.; Y0 = 0.;
@@ -248,16 +251,17 @@ static void write_summary (const char * outcome) {
   summary_written = 1;
   if (pid() != 0)
     return;
-  double tc = (t_touch >= 0. && t_off >= 0.) ? t_off - t_touch : -1.;
+  double tc = takeoff_contact_time (&det);
   FILE * fp = fopen ("takeoff-summary.dat", "w");
   fprintf (fp, "Oh Ec level hstar t_touch t_off t_c vcm_off vcm_end hmin_min "
            "hmin_off_cells t_end outcome\n");
   fprintf (fp, "%g %g %d %g %.6g %.6g %.6g %.6g %.6g %.6g %.4g %.6g %s\n",
-           Oh, Ec, MAXlevel, hstar, t_touch, t_off, tc, vcm_off, vcm_last,
-           hmin_low, hmin_off/(L0/(1 << MAXlevel)), t, outcome);
+           Oh, Ec, MAXlevel, hstar, det.t_touch, det.t_off, tc, det.vcm_off,
+           vcm_last, det.hmin_low, det.hmin_off/(L0/(1 << MAXlevel)), t,
+           outcome);
   fclose (fp);
   fprintf (ferr, "SUMMARY %s t_touch %g t_off %g t_c %g vcm_off %g\n",
-           outcome, t_touch, t_off, tc, vcm_off);
+           outcome, det.t_touch, det.t_off, tc, det.vcm_off);
 }
 
 /**
@@ -291,23 +295,7 @@ event logWriting (t = 0, t += tlog; t <= tmax) {
   double hmin, rfoot;
   contact_geometry (&hmin, &rfoot);
 
-  if (ke0 < 0.)
-    ke0 = ke;
-  if (contact_state >= 1 && hmin < hmin_low)
-    hmin_low = hmin;
-
-  if (contact_state == 0 && hmin < hstar) {
-    contact_state = 1;
-    t_touch = t;
-    hmin_low = hmin;
-  }
-  else if (contact_state == 1 && hmin > hstar && Vcm > 0.) {
-    contact_state = 2;
-    t_off = t;
-    vcm_off = Vcm;
-    hmin_off = hmin;
-    t_stop = t + TAFTER;
-  }
+  int code = takeoff_update (&det, &detp, t, hmin, Vcm, ke);
 
   if (pid() == 0) {
     static FILE * fp = NULL;
@@ -321,24 +309,15 @@ event logWriting (t = 0, t += tlog; t <= tmax) {
       }
     }
     fprintf (fp, "%d %g %g %g %g %g %g %g %ld %g %d\n", i, dt, t, ke, Vcm,
-             Xcm, hmin, rfoot, (long) grid->tn, perf.t, contact_state);
+             Xcm, hmin, rfoot, (long) grid->tn, perf.t, det.state);
     fflush (fp);
     fprintf (ferr, "%d %g %g %g %g %g %g %d\n", i, dt, t, ke, Vcm, hmin,
-             rfoot, contact_state);
+             rfoot, det.state);
   }
   save_state();
 
-  if (contact_state == 2 && t >= t_stop) {
-    write_summary ("bounce");
-    stop_run = 1;
-  }
-  else if (contact_state == 1 && ke < KEFLOOR*ke0) {
-    write_summary ("no-bounce-arrested");
-    stop_run = 1;
-  }
-  else if (t + 1.5*tlog > tmax) {
-    write_summary (contact_state == 2 ? "bounce" :
-                   contact_state == 1 ? "no-takeoff-by-tmax" : "no-contact");
+  if (code != TAKEOFF_CONTINUE) {
+    write_summary (takeoff_outcome (&det, code));
     stop_run = 1;
   }
 
@@ -353,6 +332,5 @@ event logWriting (t = 0, t += tlog; t <= tmax) {
 Safety net: if the run ends without a summary, record the last state. */
 
 event finish (t = end) {
-  write_summary (contact_state == 2 ? "bounce" :
-                 contact_state == 1 ? "no-takeoff-by-tmax" : "no-contact");
+  write_summary (takeoff_outcome (&det, TAKEOFF_STOP_TMAX));
 }

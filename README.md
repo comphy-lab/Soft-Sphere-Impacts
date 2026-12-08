@@ -22,12 +22,14 @@ data and the unified Wagner–Hertz scaling notebook are in
 ```
 src-local/twoPhase.h - filtered two-phase flow and momentum-conserving advection
 src-local/twoPhase-ve.h - log-conformation update and stress coupling
+src-local/takeoff-detect.h - contact and take-off state machine
 simulationCases/bounce.c - Newtonian drop
 simulationCases/bounce-ve.c - finite-relaxation viscoelastic drop
 simulationCases/bounce-kv.c - Kelvin–Voigt sphere
 simulationCases/takeoff-kv.c - Kelvin–Voigt contact time and take-off
 simulationCases/runSimulation.sh - compile and run a driver
 postProcess/ - snapshot extraction, force, footprint, take-off and video tools
+tests/ - unit tests for the take-off detector and takeoff.py
 SM-DOI-D5SM01078K/ - Soft Matter (2026) force-scaling data and notebook
 ```
 
@@ -114,7 +116,8 @@ wall-clock time. Contact starts when `hmin < hstar`. Take-off is the first
 later time with `hmin > hstar` and a centre-of-mass velocity away from the
 wall. The run stops 0.5 time units after take-off, when the kinetic energy
 falls below `1e-5` of its initial value during contact, or at the end time.
-It then writes `takeoff-summary.dat` with the contact and take-off times,
+The detector is a plain C state machine in `src-local/takeoff-detect.h`.
+The run then writes `takeoff-summary.dat` with the contact and take-off times,
 the take-off velocity and the gap at take-off in units of the smallest cell.
 A band of cells within `0.0125R` of the wall is kept at the maximum level
 under the footprint, so that the gas film stays resolved.
@@ -127,10 +130,23 @@ current directory and writes a separate restart manifest.
 `postProcess/takeoff.py` collects the summaries from several run
 directories. For each `Ec` and level it brackets the threshold Ohnesorge
 number between the largest bouncing and the smallest non-bouncing `Oh`.
-With `--alpha-fit` it fits `Oh_c = Oh_c0 sqrt(1 + alpha Ec)` to the bracket
-midpoints.
+Runs that reach the end time still in contact count as non-bouncing and
+mark the bracket provisional. Runs whose gap never fell below `hstar` are
+skipped. A take-off with fewer than four cells across the film is flagged.
+`--compare-levels` gives the contact and take-off times of the same case at
+each level, relative to the finest. `--alpha-fit` fits
+`Oh_c = Oh_c0 sqrt(1 + alpha Ec)` to the bracket midpoints of one level,
+which `--level` selects. The script needs only the Python standard library.
 
 ```sh
 python3 /path/to/Soft-Sphere-Impacts/postProcess/takeoff.py runs/* --alpha-fit
 ```
 
+The unit tests drive the detector with synthetic gap and velocity traces
+and check `takeoff.py` on synthetic summaries.
+
+```sh
+gcc -std=c99 -Wall -Wextra -I src-local tests/test_takeoff_detect.c -o /tmp/test_takeoff_detect -lm
+/tmp/test_takeoff_detect
+python3 -m unittest discover -s tests -p 'test_takeoff_py.py'
+```

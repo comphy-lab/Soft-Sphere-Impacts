@@ -5,7 +5,8 @@ Read `README.md` for the case inputs and build commands.
 ## Repository rules
 
 - Keep Basilisk headers in `src-local/`, the standalone impact drivers
-  in `simulationCases/` and snapshot analysis in `postProcess/`.
+  in `simulationCases/`, snapshot analysis in `postProcess/` and unit tests
+  in `tests/`.
 - Preserve each driver's positional arguments, boundary conditions, event
   order and restart format when moving code. The direct `El Wi` build uses
   `bounce-ve.c`. The Kelvin–Voigt build uses the infinite-relaxation limit.
