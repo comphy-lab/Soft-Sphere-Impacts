@@ -1,6 +1,6 @@
 """Compare take-off criteria on takeoff-kv logs.
 
-Usage: python3 takeoff_criteria.py RUN_DIR [RUN_DIR ...] [--force-frac 0.02]
+Usage: python3 takeoff_criteria.py RUN_DIR [RUN_DIR ...] [--force-frac 0.002]
 
 For each run the script reads `log` and reports contact and take-off times
 under several criteria, so that their convergence between levels can be
@@ -12,9 +12,9 @@ compared:
   smallest cell Delta = L0/2^level.
 - `force`: the force on the sphere, F = (4 pi/3) dV_cm/dt with a centred
   difference and a moving average after dropping the first 15 start-up
-  samples, exceeds `force-frac` of its peak for
-  contact; take-off is the first later time it falls back below that
-  fraction.
+  samples. Contact starts when F first exceeds `force-frac` of its peak;
+  take-off follows the last sample at which |F| exceeds that level, so a
+  suction phase during peeling still counts as contact.
 - `vcm+foot3`: take-off at the first time with V_cm > 0 and no interface
   within 3 Delta of the wall (the `rfoot3` column).
 
@@ -75,19 +75,21 @@ def force_series(t, vcm):
 
 
 def force_times(t, force, frac):
-    """Contact while the force exceeds frac of its peak."""
+    """Contact from the first time F exceeds frac of its peak until the last
+    time |F| does, so that a late suction phase (F < 0) counts as contact.
+    Take-off is -1 when |F| is still above the level near the end of the
+    record."""
     peak = max(force) if force else 0.
     if peak <= 0.:
         return -1., -1., peak
     level = frac*peak
-    touch = off = -1.
-    for k, tk in enumerate(t):
-        if touch < 0. and force[k] > level:
-            touch = tk
-        elif touch >= 0. and force[k] < level and tk > t[force.index(peak)]:
-            off = tk
-            break
-    return touch, off, peak
+    above = [k for k, f in enumerate(force) if abs(f) > level]
+    first = next((k for k, f in enumerate(force) if f > level), None)
+    if first is None:
+        return -1., -1., peak
+    last = above[-1]
+    off = t[last + 1] if last + SMOOTH < len(t) else -1.
+    return t[first], off, peak
 
 
 def foot_times(t, vcm, rfoot3):
@@ -124,7 +126,7 @@ def analyse(run_dir, frac):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("runs", nargs="+")
-    parser.add_argument("--force-frac", type=float, default=0.02)
+    parser.add_argument("--force-frac", type=float, default=0.002)
     args = parser.parse_args(argv)
     keys = ["hstar"] + [f"{n:g}*Delta" for n in MULTIPLES] + ["force", "vcm+foot3"]
     print("run level Delta t_end hmin/Delta F_peak " +
