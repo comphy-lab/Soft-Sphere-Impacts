@@ -40,12 +40,18 @@ def read_log(run_dir):
     header = {tokens[k]: tokens[k + 1] for k in range(0, len(tokens) - 1, 2)}
     names = lines[1].split()
     cols = {n: [] for n in names}
+    t_last = -1.
     for line in lines[2:]:
         values = line.split()
-        if len(values) != len(names):
+        if len(values) != len(names) or not values[0].lstrip("-").isdigit():
             continue
-        for n, v in zip(names, values):
-            cols[n].append(float(v))
+        row = dict(zip(names, (float(v) for v in values)))
+        # A restart from an earlier dump repeats times: keep the first record.
+        if row["t"] <= t_last:
+            continue
+        t_last = row["t"]
+        for n in names:
+            cols[n].append(row[n])
     return header, cols
 
 
