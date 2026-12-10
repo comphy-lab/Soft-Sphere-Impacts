@@ -94,6 +94,22 @@ takeoff-kv Oh Ec [MAXlevel=12] [tmax=10] [hstar=0.004]
 u.t[left] = dirichlet(0.0);
 f[left] = dirichlet(0.0);
 
+/**
+With `-DOPEN_BOUNDARIES` the top and right boundaries are open (outflow:
+zero pressure and zero normal gradient of the normal velocity), as in the
+driver of Sanjay, Chantelot & Lohse (J. Fluid Mech. 2023). Otherwise they
+keep Basilisk's default closed (symmetry) condition. */
+
+#ifdef OPEN_BOUNDARIES
+u.n[right] = neumann(0.);
+p[right] = dirichlet(0.);
+u.n[top] = neumann(0.);
+p[top] = dirichlet(0.);
+#define OPEN_FLAG 1
+#else
+#define OPEN_FLAG 0
+#endif
+
 int MAXlevel;
 double Oh, Ec, tmax, hstar;
 
@@ -170,8 +186,8 @@ int main (int argc, char const * argv[]) {
 #endif
 
   fprintf (ferr, "Level %d tmax %g We %g Oh %g Ec %g Ohg %g hstar %g Ldomain %g "
-           "fErr %g VelErr %g KErr %g AErr %g\n", MAXlevel, tmax, WE, Oh, Ec,
-           OHGAS, hstar, LDOMAIN, fErr, VelErr, KErr, AErr);
+           "fErr %g VelErr %g KErr %g AErr %g open %d\n", MAXlevel, tmax, WE, Oh,
+           Ec, OHGAS, hstar, LDOMAIN, fErr, VelErr, KErr, AErr, OPEN_FLAG);
   run();
 }
 
@@ -323,8 +339,9 @@ event logWriting (t = 0, t += tlog; t <= tmax) {
       fp = fopen ("log", fresh ? "w" : "a");
       if (fresh) {
         fprintf (fp, "Level %d tmax %g We %g Oh %g Ec %g Ohg %g hstar %g Ldomain %g "
-                 "fErr %g VelErr %g KErr %g AErr %g\n", MAXlevel, tmax, WE, Oh,
-                 Ec, OHGAS, hstar, LDOMAIN, fErr, VelErr, KErr, AErr);
+                 "fErr %g VelErr %g KErr %g AErr %g open %d\n", MAXlevel, tmax,
+                 WE, Oh, Ec, OHGAS, hstar, LDOMAIN, fErr, VelErr, KErr, AErr,
+                 OPEN_FLAG);
         fprintf (fp, "i dt t ke Vcm Xcm hmin rfoot cells wall state mgp mgpf mgu rfoot3\n");
       }
     }
