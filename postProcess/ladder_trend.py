@@ -67,6 +67,7 @@ import takeoff_criteria as tc  # noqa: E402
 FINAL_BOUNCE = {"bounce"}
 FINAL_STICK = {"no-bounce-arrested", "no-takeoff-by-tmax"}
 LOG_STEP = 5e-4  # tlog in takeoff-kv.c
+MTIME_SLACK = 1.  # seconds between the last log row and the summary write
 
 
 def read_run(run_dir, frac):
@@ -95,14 +96,20 @@ def read_run(run_dir, frac):
     if summary.exists():
         lines = summary.read_text().split("\n")
         row = dict(zip(lines[0].split(), lines[1].split()))
-        # The summary is written at the last log step of the attempt that
-        # ended. It belongs to the latest attempt only if its t_end is that
-        # last logged time (within half a log step) and no restart manifest
-        # is newer than it.
+        # The summary is written after the last log row of the attempt that
+        # ended: at that row's time on a normal stop, or up to one log step
+        # later from the end-of-run fallback. It belongs to the latest
+        # attempt only if (a) its t_end is within that window of the last
+        # logged time, (b) the log has not been written after it (a restart
+        # appends to the log), and (c) no restart manifest is newer than it.
+        # (b) survives rsync -a copies of log and summary alone.
         restarts = list(run_dir.glob("manifest-restart-*.json"))
         newest = max((m.stat().st_mtime for m in restarts), default=0.)
-        if (abs(float(row["t_end"]) - rec["t"]) > 0.5*LOG_STEP
-                or newest > summary.stat().st_mtime):
+        smtime = summary.stat().st_mtime
+        dt_end = float(row["t_end"]) - rec["t"]
+        if (not -0.5*LOG_STEP <= dt_end <= 1.5*LOG_STEP
+                or (run_dir / "log").stat().st_mtime > smtime + MTIME_SLACK
+                or newest > smtime):
             row = None
     if row is not None:
         rec["outcome"] = row["outcome"]
@@ -208,10 +215,14 @@ def plot(out_dir, ratios, alpha, runs):
     made = []
     if ratios:
         fig, ax = plt.subplots(figsize=(7, 6))
+        finite = [r[3] for r in ratios if math.isfinite(r[3])]
+        cap = 1.5*max(finite + [r[1] for r in ratios])
+        unbounded = [not math.isfinite(r[3]) for r in ratios]
         ax.errorbar([r[0] for r in ratios], [r[1] for r in ratios],
                     yerr=[[r[1] - r[2] for r in ratios],
-                          [r[3] - r[1] for r in ratios]],
-                    fmt="o", ms=9, capsize=5, color="k")
+                          [(cap if u else r[3]) - r[1]
+                           for r, u in zip(ratios, unbounded)]],
+                    uplims=unbounded, fmt="o", ms=9, capsize=5, color="k")
         if alpha is not None:
             emax = max(r[0] for r in ratios)
             if alpha < 0:

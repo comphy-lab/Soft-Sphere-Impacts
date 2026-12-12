@@ -203,6 +203,19 @@ class ReviewFixTests(unittest.TestCase):
         os.utime(m, (later, later))
         self.assertFalse(lt.read_run(d, 0.002)["final"])
 
+    def test_fallback_summary_one_step_late_is_final(self):
+        d = Path(make_run(self.root, "a", 1.5, 0, outcome="no-takeoff-by-tmax"))
+        text = (d / "takeoff-summary.dat").read_text().replace(" 3 3 no-", " 3 3.0005 no-")
+        (d / "takeoff-summary.dat").write_text(text)
+        self.assertTrue(lt.read_run(d, 0.002)["final"])
+
+    def test_log_newer_than_summary_is_stale(self):
+        import os, time
+        d = Path(make_run(self.root, "a", 1.5, 0, outcome="bounce"))
+        later = time.time() + 10
+        os.utime(d / "log", (later, later))
+        self.assertFalse(lt.read_run(d, 0.002)["final"])
+
     def test_flag_order_change_is_detected(self):
         d = Path(make_run(self.root, "a", 1.5, 0))
         (d / "manifest.json").write_text(
@@ -216,6 +229,14 @@ class ReviewFixTests(unittest.TestCase):
         b = {0.: (0., 1., False, True), 1.: (1., 2., False, True)}
         ratios = lt.ratio_table(b)
         self.assertTrue(math.isinf(ratios[1][3]))
+
+    @unittest.skipUnless(__import__("importlib").util.find_spec("matplotlib"),
+                         "matplotlib not installed")
+    def test_infinite_bound_plots(self):
+        ratios = [(0., 1., 1., 1.), (1., 3., 1., math.inf)]
+        made = lt.plot(Path(self.root), ratios, None, [])
+        self.assertIn("ladder_ratio.png", made)
+        self.assertGreater((Path(self.root) / "ladder_ratio.png").stat().st_size, 1000)
 
     @unittest.skipUnless(__import__("importlib").util.find_spec("matplotlib"),
                          "matplotlib not installed")
