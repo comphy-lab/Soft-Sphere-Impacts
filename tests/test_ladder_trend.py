@@ -81,8 +81,9 @@ class LadderTests(unittest.TestCase):
     def test_final_bounce_has_takeoff_times(self):
         r = lt.read_run(make_run(self.root, "a", 1.5, 0, outcome="bounce"), 0.002)
         self.assertTrue(r["final"])
-        self.assertGreater(r["T_foot"], 0.9)
-        self.assertLess(r["T_foot"], 1.1)
+        # Absolute take-off time: gap exceeds 3 cells at t = 1.1 + 2 Delta.
+        self.assertAlmostEqual(r["T_foot"], 1.1 + 2*4/1024, delta=2e-3)
+        self.assertGreater(r["T_force"], 1.0)
 
     def test_provisional_never_closes_final_bracket(self):
         dirs = [make_run(self.root, "a", 1.5, 0, state=1, vcm_end=0.1),
@@ -108,6 +109,10 @@ class LadderTests(unittest.TestCase):
         ratios = lt.ratio_table(b)
         self.assertAlmostEqual(ratios[1][1], s)
         self.assertAlmostEqual(lt.fit_alpha(ratios), alpha)
+        # Asymmetric endpoint bounds; Ec = 0 is exactly 1.
+        self.assertEqual(ratios[0][1:], (1., 1., 1.))
+        self.assertAlmostEqual(ratios[1][2], oh0[0]*s/oh0[1])
+        self.assertAlmostEqual(ratios[1][3], oh0[1]*s/oh0[0])
 
     def test_alpha_needs_two_closed_brackets(self):
         dirs = [make_run(self.root, "a", 1.5, 0, outcome="bounce"),
@@ -127,6 +132,73 @@ class LadderTests(unittest.TestCase):
         self.assertEqual(code, 2)
         code, _ = self.run_main(dirs, "--level", "10")
         self.assertEqual(code, 0)
+
+
+class ReviewFixTests(unittest.TestCase):
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = self.tmp.name
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_stale_summary_after_restart_is_not_final(self):
+        d = Path(make_run(self.root, "a", 1.5, 0, outcome="no-takeoff-by-tmax"))
+        # A restart extends the run past the summary's t_end = 3.
+        with open(d / "log", "a") as fh:
+            for k in range(2990, 3500):
+                fh.write(f"{k} 0.001 {k*1e-3:.6f} 1 0.05 1 0.007 0 100 0 1 1 0 10 0.3\n")
+        r = lt.read_run(d, 0.002)
+        self.assertFalse(r["final"])
+        self.assertEqual(r["outcome"], "rising-in-contact")
+
+    def test_restart_records_replace_old_tail(self):
+        d = Path(make_run(self.root, "a", 1.5, 0, state=1, vcm_end=-0.2))
+        with open(d / "log", "a") as fh:
+            for k in range(2000, 2100):
+                fh.write(f"{k} 0.001 {k*1e-3:.6f} 1 0.3 1 0.007 0 100 0 1 1 0 10 0.3\n")
+        _, cols = tc.read_log(d)
+        self.assertAlmostEqual(cols["t"][-1], 2.099)
+        self.assertTrue(all(b > a for a, b in zip(cols["t"], cols["t"][1:])))
+        self.assertAlmostEqual(cols["Vcm"][-1], 0.3)
+
+    def test_manifest_disagreement_skips_run(self):
+        d = Path(make_run(self.root, "a", 1.5, 0))
+        (d / "manifest.json").write_text(
+            '{"compile_command": "qcc -DOPEN_BOUNDARIES x.c", "arguments": ["1.5"]}')
+        (d / "manifest-restart-1.json").write_text(
+            '{"compile_command": "qcc x.c", "arguments": ["1.5"]}')
+        with self.assertRaises(ValueError):
+            lt.read_run(d, 0.002)
+
+    def test_other_conventions_refused(self):
+        a = make_run(self.root, "a", 1.5, 0)
+        b = Path(make_run(self.root, "b", 1.7, 0))
+        log = (b / "log").read_text().replace("Ldomain 4", "Ldomain 2", 1)
+        (b / "log").write_text(log)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            code = lt.main([a, str(b), "--out", self.root + "/o", "--no-plot"])
+        self.assertEqual(code, 2)
+
+    def test_tie_prefers_arrest_over_tmax(self):
+        runs = [lt.read_run(make_run(self.root, n, 2.0, 0, outcome=o), 0.002)
+                for n, o in (("a", "no-takeoff-by-tmax"), ("b", "no-bounce-arrested"))]
+        for order in (runs, runs[::-1]):
+            self.assertFalse(lt.bracket(order)[2])
+
+    def test_negative_alpha_domain_does_not_crash(self):
+        dirs = [make_run(self.root, "a", 2.0, 0, outcome="bounce"),
+                make_run(self.root, "b", 2.2, 0, outcome="no-bounce-arrested"),
+                make_run(self.root, "c", 1.0, 1, outcome="bounce"),
+                make_run(self.root, "d", 1.1, 1, outcome="no-bounce-arrested"),
+                make_run(self.root, "e", 1.0, 2, outcome="bounce")]
+        err = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            code = lt.main(dirs + ["--out", self.root + "/o"])
+        self.assertEqual(code, 0)
+        self.assertIn("outside the model", err.getvalue())
 
 
 if __name__ == "__main__":

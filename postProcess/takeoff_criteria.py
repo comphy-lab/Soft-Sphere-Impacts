@@ -39,19 +39,19 @@ def read_log(run_dir):
     tokens = lines[0].split()
     header = {tokens[k]: tokens[k + 1] for k in range(0, len(tokens) - 1, 2)}
     names = lines[1].split()
-    cols = {n: [] for n in names}
-    t_last = -1.
+    rows = []
     for line in lines[2:]:
         values = line.split()
         if len(values) != len(names) or not values[0].lstrip("-").isdigit():
             continue
         row = dict(zip(names, (float(v) for v in values)))
-        # A restart from an earlier dump repeats times: keep the first record.
-        if row["t"] <= t_last:
-            continue
-        t_last = row["t"]
-        for n in names:
-            cols[n].append(row[n])
+        # A restart from an earlier dump repeats times. The restarted attempt
+        # supersedes the old one, so drop every earlier record at or after
+        # the restart time.
+        while rows and rows[-1]["t"] >= row["t"]:
+            rows.pop()
+        rows.append(row)
+    cols = {n: [r[n] for r in rows] for n in names}
     return header, cols
 
 
