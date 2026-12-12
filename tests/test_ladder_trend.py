@@ -188,6 +188,37 @@ class ReviewFixTests(unittest.TestCase):
         for order in (runs, runs[::-1]):
             self.assertFalse(lt.bracket(order)[2])
 
+    def test_summary_lagging_by_one_step_is_stale(self):
+        d = Path(make_run(self.root, "a", 1.5, 0, outcome="bounce"))
+        with open(d / "log", "a") as fh:
+            fh.write("3001 0.001 3.001 1 0.5 1 0.5 0 100 0 2 1 0 10 0\n")
+        self.assertFalse(lt.read_run(d, 0.002)["final"])
+
+    def test_newer_restart_manifest_makes_summary_stale(self):
+        import os, time
+        d = Path(make_run(self.root, "a", 1.5, 0, outcome="bounce"))
+        m = d / "manifest-restart-x.json"
+        m.write_text('{"compile_command": "", "arguments": []}')
+        later = time.time() + 10
+        os.utime(m, (later, later))
+        self.assertFalse(lt.read_run(d, 0.002)["final"])
+
+    def test_flag_order_change_is_detected(self):
+        d = Path(make_run(self.root, "a", 1.5, 0))
+        (d / "manifest.json").write_text(
+            '{"compile_command": "qcc -DLDOMAIN=4 -DLDOMAIN=2 x.c", "arguments": []}')
+        (d / "manifest-restart-1.json").write_text(
+            '{"compile_command": "qcc -DLDOMAIN=2 -DLDOMAIN=4 x.c", "arguments": []}')
+        with self.assertRaises(ValueError):
+            lt.read_run(d, 0.002)
+
+    def test_zero_baseline_gives_infinite_upper_bound(self):
+        b = {0.: (0., 1., False, True), 1.: (1., 2., False, True)}
+        ratios = lt.ratio_table(b)
+        self.assertTrue(math.isinf(ratios[1][3]))
+
+    @unittest.skipUnless(__import__("importlib").util.find_spec("matplotlib"),
+                         "matplotlib not installed")
     def test_negative_alpha_domain_does_not_crash(self):
         dirs = [make_run(self.root, "a", 2.0, 0, outcome="bounce"),
                 make_run(self.root, "b", 2.2, 0, outcome="no-bounce-arrested"),

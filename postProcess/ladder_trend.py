@@ -13,7 +13,8 @@ restarts) must carry the same compile command and arguments; a run whose
 restart changed them is skipped.
 
 A summary counts only if it belongs to the latest attempt: its t_end must
-reach the last logged time. A summary left behind by an attempt that a
+equal the last logged time within half a log step, and no restart manifest
+may be newer than it. A summary left behind by an attempt that a
 restart has since extended is ignored, and the run is treated as running.
 When a restart repeats logged times, the restarted records replace the old
 ones (see takeoff_criteria.read_log).
@@ -65,6 +66,7 @@ import takeoff_criteria as tc  # noqa: E402
 
 FINAL_BOUNCE = {"bounce"}
 FINAL_STICK = {"no-bounce-arrested", "no-takeoff-by-tmax"}
+LOG_STEP = 5e-4  # tlog in takeoff-kv.c
 
 
 def read_run(run_dir, frac):
@@ -93,8 +95,14 @@ def read_run(run_dir, frac):
     if summary.exists():
         lines = summary.read_text().split("\n")
         row = dict(zip(lines[0].split(), lines[1].split()))
-        # A summary from an attempt that a restart has since extended is stale.
-        if float(row["t_end"]) + 1e-3 < rec["t"]:
+        # The summary is written at the last log step of the attempt that
+        # ended. It belongs to the latest attempt only if its t_end is that
+        # last logged time (within half a log step) and no restart manifest
+        # is newer than it.
+        restarts = list(run_dir.glob("manifest-restart-*.json"))
+        newest = max((m.stat().st_mtime for m in restarts), default=0.)
+        if (abs(float(row["t_end"]) - rec["t"]) > 0.5*LOG_STEP
+                or newest > summary.stat().st_mtime):
             row = None
     if row is not None:
         rec["outcome"] = row["outcome"]
@@ -131,8 +139,8 @@ def check_manifests(run_dir):
     seen = set()
     for path in sorted(Path(run_dir).glob("manifest*.json")):
         m = json.loads(path.read_text())
-        flags = m.get("compile_command", "").split()
-        seen.add((tuple(sorted(flags)), tuple(m.get("arguments", []))))
+        # Token order matters: a later -D overrides an earlier one.
+        seen.add((m.get("compile_command", ""), tuple(m.get("arguments", []))))
     if len(seen) > 1:
         raise ValueError("manifests disagree on build or arguments")
 
@@ -186,7 +194,8 @@ def ratio_table(brackets):
         if ec == 0.:
             out.append((ec, 1., 1., 1.))
             continue
-        out.append((ec, 0.5*(b[0] + b[1])/m0, b[0]/b0[1], b[1]/b0[0]))
+        hi = b[1]/b0[0] if b0[0] > 0 else math.inf
+        out.append((ec, 0.5*(b[0] + b[1])/m0, b[0]/b0[1], hi))
     return out
 
 

@@ -45,9 +45,10 @@ def read_log(run_dir):
         if len(values) != len(names) or not values[0].lstrip("-").isdigit():
             continue
         row = dict(zip(names, (float(v) for v in values)))
-        # A restart from an earlier dump repeats times. The restarted attempt
-        # supersedes the old one, so drop every earlier record at or after
-        # the restart time.
+        # Within one attempt the logged time increases strictly (tlog steps),
+        # so a non-increasing time can only come from a restart from an
+        # earlier dump. The restarted attempt supersedes the old one: drop
+        # every earlier record at or after the restart time.
         while rows and rows[-1]["t"] >= row["t"]:
             rows.pop()
         rows.append(row)
